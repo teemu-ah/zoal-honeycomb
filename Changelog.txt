@@ -31,6 +31,13 @@ working in v2.
 Next release
 ------------
 
+* New: the Bravo trim wheel can adjust a writable float dataref directly.
+  Select Direct Dataref in the configurator, or set trim_wheels.mode to
+  dataref in a profile. Existing profiles keep using command-based trim.
+* Direct trim responds on each press and can be configured with a dataref,
+  trim range, full turns and separate up/down detent counts. Defaults are
+  sim/cockpit2/controls/elevator_trim, -1 to 1, 10 turns and 24 detents
+  per rotation in each direction. Invalid settings or datarefs are reported.
 * The knob speeds up as it did before v2.0.2 again. If your values jump when you
   turn the knob gently, turn on Plugins > ZOAL Honeycomb > Smooth Knob
   Acceleration to get the v2.0.2 behavior. The choice is remembered.
