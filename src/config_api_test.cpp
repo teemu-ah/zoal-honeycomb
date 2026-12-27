@@ -86,13 +86,23 @@ void test_save_create_delete() {
     const std::string text = "quote \\\" back \\\\ \\n \\ud83d\\ude00 \xC3\xA9 " + std::string(3000, 'x');
     assert(ok(api, "SaveProfileByIndex",
               "[0, {\"metadata\":{\"name\":\"null\",\"description\":\"" + text +
-                  "\",\"selectors\":[\"12\",\"~\"]},\"trim_wheels\":{\"sensitivity\":2.5,\"window_ms\":null}}]") == "null");
+                  "\",\"selectors\":[\"12\",\"~\"]},\"trim_wheels\":{\"sensitivity\":2.5,\"window_ms\":null,"
+                  "\"mode\":\"dataref\",\"dataref\":\"custom/trim\",\"min_trim\":-2,\"max_trim\":2,"
+                  "\"full_turns\":12,\"detents_per_rotation_up\":48,\"detents_per_rotation_down\":24}}]") == "null");
     assert(fx.changes == 1);
     const zoal::Profile saved = zoal::parse_profile_text(fx.read("user profiles/B738.yaml"));
     assert(saved.metadata->name == "null");
     assert(saved.metadata->description == "quote \" back \\ \n \xF0\x9F\x98\x80 \xC3\xA9 " + std::string(3000, 'x'));
     assert((saved.metadata->selectors == std::vector<std::string>{"12", "~"}));
     assert(*saved.trim_wheels->sensitivity == 2.5 && !saved.trim_wheels->window_ms);
+    assert(saved.trim_wheels->mode == "dataref" && saved.trim_wheels->dataref == "custom/trim");
+    assert(*saved.trim_wheels->min_trim == -2 && *saved.trim_wheels->max_trim == 2);
+    assert(*saved.trim_wheels->full_turns == 12 && *saved.trim_wheels->detents_per_rotation_up == 48 &&
+           *saved.trim_wheels->detents_per_rotation_down == 24);
+    const std::string profiles = ok(api, "GetProfiles");
+    assert(profiles.find(R"("detents_per_rotation_up":48)") != std::string::npos);
+    assert(profiles.find(R"("detents_per_rotation_down":24)") != std::string::npos);
+    assert(!api.handle("SaveProfileByIndex", R"([0,{"trim_wheels":{"mode":"dataref","full_turns":0}}])").ok);
 
     const std::string path = ok(api, "CreateProfileFromDefault", R"(["C172","Cessna","",["Cessna 172"]])");
     assert(path == zoal::json_string((fx.root / "user profiles" / "C172.yaml").generic_string()));

@@ -21,6 +21,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -67,12 +68,16 @@ struct FakeDatarefs {
     std::map<void*, double> scalars;
     std::map<void*, std::vector<double>> float_writes;  // every write, in order
     std::map<void*, std::vector<int>> int_writes;       // every write, in order
+    int find_count = 0;
+    bool update_on_write = false;
+    bool writable = true;
 
     static void* handle(int n) { return reinterpret_cast<void*>(static_cast<std::uintptr_t>(n)); }
 
     zoal::DatarefAccessors accessors() {
         zoal::DatarefAccessors a;
         a.find_dataref = [this](const std::string& name) {
+            ++find_count;
             const auto it = by_name.find(name);
             return it == by_name.end() ? nullptr : it->second;
         };
@@ -86,8 +91,12 @@ struct FakeDatarefs {
         };
         a.get_int = a.get_float;
         a.get_double = a.get_float;
-        a.set_float = [this](void* d, double v) { float_writes[d].push_back(v); };
+        a.set_float = [this](void* d, double v) {
+            float_writes[d].push_back(v);
+            if (update_on_write) scalars[d] = v;
+        };
         a.set_int = [this](void* d, int v) { int_writes[d].push_back(v); };
+        a.can_write = [this](void*) { return writable; };
         return a;
     }
 };
@@ -100,6 +109,7 @@ struct CommandSpy {
     std::map<void*, std::string> names;
     std::vector<std::string> created;       // "name|description"
     std::vector<std::string> registered;   // handler refs, in order
+    std::map<std::string, zoal::CommandHandler> handlers;
     std::vector<std::string> find_calls;   // FindCommand names, in order
     std::vector<std::string> once_calls;   // CommandOnce names, in order
     std::vector<std::string> begin_calls;  // CommandBegin names, in order
@@ -137,8 +147,9 @@ struct CommandSpy {
             names[cmd] = name;
             return cmd;
         };
-        h.register_command_handler = [this](void*, zoal::CommandHandler, bool, const std::string& ref) {
+        h.register_command_handler = [this](void*, zoal::CommandHandler handler, bool, const std::string& ref) {
             registered.push_back(ref);
+            handlers[ref] = std::move(handler);
         };
         return h;
     }
@@ -409,6 +420,96 @@ void test_change_ap_mode_updates_every_phase() {
 // trim_pressed
 // ---------------------------------------------------------------------------
 
+void test_direct_trim_events_and_profile_reload() {
+    Fixture fx;
+    void* ref = fx.add(zoal::k_default_trim_dataref, 2, 0.0);
+    fx.fake.update_on_write = true;
+    fx.loop.profile() = zoal::parse_profile_text("trim_wheels:\n  mode: dataref\n");
+    assert(!zoal::setup_profile(*fx.loop.profile(), fx.fake.accessors(), fx.logger, {}, fx.leds));
+    fx.cmds.setup_trim_cmds();
+    const int lookups = fx.fake.find_count;
+    const std::size_t log_count = fx.logger.snapshot().size();
+    auto& up = fx.spy.handlers.at("up");
+    auto& down = fx.spy.handlers.at("down");
+    up(nullptr, zoal::CommandPhase::Begin, "up");
+    up(nullptr, zoal::CommandPhase::Continue, "up");
+    up(nullptr, zoal::CommandPhase::End, "up");
+    assert(fx.fake.float_writes[ref].size() == 1);
+    up(nullptr, zoal::CommandPhase::Begin, "up");
+    assert(fx.fake.float_writes[ref].size() == 2);
+    assert(std::abs(fx.fake.scalars[ref] - 4.0 / 240.0) < 1e-6);
+    down(nullptr, zoal::CommandPhase::Begin, "down");
+    down(nullptr, zoal::CommandPhase::Begin, "down");
+    assert(std::abs(fx.fake.scalars[ref]) < 1e-6);
+    for (int i = 0; i < 120; ++i) up(nullptr, zoal::CommandPhase::Begin, "up");
+    assert(std::abs(fx.fake.scalars[ref] - 1.0) < 1e-5);
+    up(nullptr, zoal::CommandPhase::Begin, "up");
+    assert(fx.fake.scalars[ref] == 1.0);
+    for (int i = 0; i < 240; ++i) down(nullptr, zoal::CommandPhase::Begin, "down");
+    assert(std::abs(fx.fake.scalars[ref] + 1.0) < 1e-5);
+    down(nullptr, zoal::CommandPhase::Begin, "down");
+    assert(fx.fake.scalars[ref] == -1.0);
+    for (int i = 0; i < 240; ++i) up(nullptr, zoal::CommandPhase::Begin, "up");
+    assert(std::abs(fx.fake.scalars[ref] - 1.0) < 1e-5);
+    assert(fx.fake.find_count == lookups);
+    assert(fx.logger.snapshot().size() == log_count);
+    assert(fx.spy.find_calls.empty() && fx.spy.once_calls.empty());
+
+    void* custom = fx.add("custom/trim", 2, 0.0);
+    fx.loop.profile() = zoal::parse_profile_text(
+        "trim_wheels:\n  mode: dataref\n  dataref: custom/trim\n  min_trim: -2\n  max_trim: 2\n"
+        "  full_turns: 2\n  detents_per_rotation_up: 4\n  detents_per_rotation_down: 8\n");
+    assert(!zoal::setup_profile(*fx.loop.profile(), fx.fake.accessors(), fx.logger, {}, fx.leds));
+    up(nullptr, zoal::CommandPhase::Begin, "up");
+    assert(fx.fake.scalars[custom] == 0.5);
+    down(nullptr, zoal::CommandPhase::Continue, "down");
+    down(nullptr, zoal::CommandPhase::End, "down");
+    assert(fx.fake.scalars[custom] == 0.5);
+    down(nullptr, zoal::CommandPhase::Begin, "down");
+    assert(fx.fake.scalars[custom] == 0.25);
+}
+
+void test_direct_trim_invalid_dataref_reports_error() {
+    Fixture fx;
+    fx.loop.profile() = zoal::parse_profile_text("trim_wheels:\n  mode: dataref\n  dataref: missing\n");
+    assert(zoal::setup_profile(*fx.loop.profile(), fx.fake.accessors(), fx.logger, {}, fx.leds));
+    assert(contains(fx.logger.snapshot(), "Direct trim dataref not found"));
+    assert(!fx.loop.profile()->trim_wheels->direct_runtime);
+    fx.add("missing", 2, 0.0);
+    fx.fake.writable = false;
+    assert(zoal::setup_profile(*fx.loop.profile(), fx.fake.accessors(), fx.logger, {}, fx.leds));
+    fx.fake.writable = true;
+    fx.fake.type_bits[fx.fake.by_name["missing"]] = 1;
+    assert(zoal::setup_profile(*fx.loop.profile(), fx.fake.accessors(), fx.logger, {}, fx.leds));
+}
+
+void test_direct_trim_invalid_settings() {
+    for (const char* field : {
+             "mode: unknown", "mode: dataref\n  min_trim: 2\n  max_trim: 1",
+             "mode: dataref\n  full_turns: 0", "mode: dataref\n  detents_per_rotation_up: -1",
+             "mode: dataref\n  detents_per_rotation_down: .inf"}) {
+        bool rejected = false;
+        try {
+            (void)zoal::parse_profile_text(std::string("trim_wheels:\n  ") + field + "\n");
+        } catch (const std::exception&) {
+            rejected = true;
+        }
+        assert(rejected);
+    }
+}
+
+void test_command_trim_registered_handler_remains_release_only() {
+    Fixture fx;
+    fx.spy.seed("sim/flight_controls/pitch_trim_up_mech");
+    fx.cmds.setup_trim_cmds();
+    const auto& handler = fx.spy.handlers.at("up");
+    handler(nullptr, zoal::CommandPhase::Begin, "up");
+    handler(nullptr, zoal::CommandPhase::Continue, "up");
+    assert(fx.spy.once_calls.empty());
+    handler(nullptr, zoal::CommandPhase::End, "up");
+    assert(fx.spy.once_calls.size() == 1);
+}
+
 void test_trim_pressed_first_click_is_one_unit() {
     Fixture fx;
     fx.spy.seed("sim/flight_controls/pitch_trim_up_mech");
@@ -663,6 +764,10 @@ int main() {
     test_change_ap_value_single_command_down_is_skipped();
     test_change_ap_value_missing_dataref_logs();
     test_change_ap_mode_updates_every_phase();
+    test_direct_trim_events_and_profile_reload();
+    test_direct_trim_invalid_dataref_reports_error();
+    test_direct_trim_invalid_settings();
+    test_command_trim_registered_handler_remains_release_only();
     test_trim_pressed_first_click_is_one_unit();
     test_trim_pressed_decays_within_window();
     test_trim_pressed_window_expiry_resets();

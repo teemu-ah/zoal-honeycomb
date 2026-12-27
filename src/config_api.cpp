@@ -415,6 +415,12 @@ std::string profile_json(const Profile& profile) {
         trim.text_if("up_cmd", t.up_cmd).text_if("down_cmd", t.down_cmd);
         if (t.sensitivity) trim.raw("sensitivity", go_format_float(*t.sensitivity, 64));
         if (t.window_ms) trim.raw("window_ms", std::to_string(*t.window_ms));
+        trim.text_if("mode", t.mode).text_if("dataref", t.dataref);
+        if (t.min_trim) trim.raw("min_trim", go_format_float(*t.min_trim, 32));
+        if (t.max_trim) trim.raw("max_trim", go_format_float(*t.max_trim, 32));
+        if (t.full_turns) trim.raw("full_turns", go_format_float(*t.full_turns, 32));
+        if (t.detents_per_rotation_up) trim.raw("detents_per_rotation_up", go_format_float(*t.detents_per_rotation_up, 32));
+        if (t.detents_per_rotation_down) trim.raw("detents_per_rotation_down", go_format_float(*t.detents_per_rotation_down, 32));
         out.raw("trim_wheels", trim.done());
     }
     if (profile.conditions) {

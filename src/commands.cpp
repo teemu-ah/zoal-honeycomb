@@ -191,12 +191,15 @@ void Commands::setup_trim_cmds() {
                                 : nullptr;
 
     // set up command handlers
-    auto trim_pressed_handler = [this](void* c, CommandPhase p, const std::string& r) {
-        return trim_pressed(c, p, r);
+    auto trim_up_handler = [this](void* c, CommandPhase p, const std::string&) {
+        return trim_event(c, p, true);
+    };
+    auto trim_down_handler = [this](void* c, CommandPhase p, const std::string&) {
+        return trim_event(c, p, false);
     };
     if (hooks_.register_command_handler) {
-        hooks_.register_command_handler(pitch_trim_up, trim_pressed_handler, true, "up");
-        hooks_.register_command_handler(pitch_trim_down, trim_pressed_handler, true, "down");
+        hooks_.register_command_handler(pitch_trim_up, trim_up_handler, true, "up");
+        hooks_.register_command_handler(pitch_trim_down, trim_down_handler, true, "down");
     }
 }
 
@@ -367,7 +370,27 @@ TrimWheelConfig Commands::trim_wheel_config() {
     return config;
 }
 
+int Commands::trim_event(void* command, CommandPhase phase, bool up) {
+    const auto& profile = flight_loop_.profile();
+    if (profile && profile->trim_wheels && profile->trim_wheels->mode == "dataref") {
+        if (phase != CommandPhase::Begin) return 0;
+        const auto& direct = profile->trim_wheels->direct_runtime;
+        if (!direct) return 0;  // Profile setup already logged the error.
+        const float current = static_cast<float>(accessors_.get_float(direct->dataref));
+        const float delta = up ? direct->up_delta : -direct->down_delta;
+        accessors_.set_float(direct->dataref, std::clamp(current + delta, direct->min_trim, direct->max_trim));
+        return 0;
+    }
+    return trim_command_pressed(command, phase, up ? "up" : "down");
+}
+
 int Commands::trim_pressed(void* command, CommandPhase phase, const std::string& ref) {
+    if (ref == "up") return trim_event(command, phase, true);
+    if (ref == "down") return trim_event(command, phase, false);
+    return trim_command_pressed(command, phase, ref);
+}
+
+int Commands::trim_command_pressed(void* command, CommandPhase phase, const std::string& ref) {
     if (phase == CommandPhase::End) {
         const std::string& button_ref = ref;
         logger_.Debugf("Trim command: %p, Phase: %d, Button: %s", command, static_cast<int>(phase),

@@ -178,6 +178,8 @@ public:
     void set_smooth_knobs(bool on) { smooth_knobs_ = on; }
 
 private:
+    int trim_event(void* command, CommandPhase phase, bool up);
+    int trim_command_pressed(void* command, CommandPhase phase, const std::string& ref);
     void adjust(const KnobProfile& my_profile, int direction, double multiplier, double step);
     TrimWheelConfig trim_wheel_config();
     void begin_or_refresh_toliss_trim_command(const std::string& cmd_str);

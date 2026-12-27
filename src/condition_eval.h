@@ -87,6 +87,7 @@ struct DatarefAccessors {
     // float32 arithmetic survives the round trip.
     std::function<void(void*, double)> set_float;
     std::function<void(void*, int)> set_int;
+    std::function<bool(void*)> can_write;
 };
 
 // Go: utils.go (*xplaneService).evaluateCondition. Folds the compiled entries

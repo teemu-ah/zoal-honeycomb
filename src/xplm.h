@@ -31,6 +31,7 @@ typedef void (*XPLMMenuHandler_f)(void* inMenuRef, void* inItemRef);
 
 XPLMDataRef XPLMFindDataRef(const char* inName);
 XPLMDataTypeID XPLMGetDataRefTypes(XPLMDataRef inDataRef);
+int XPLMCanWriteDataRef(XPLMDataRef inDataRef);
 int XPLMGetDatai(XPLMDataRef inDataRef);
 void XPLMSetDatai(XPLMDataRef inDataRef, int inValue);
 float XPLMGetDataf(XPLMDataRef inDataRef);

@@ -178,12 +178,30 @@ struct Data {
     DataProfile ap_ias_step;  // yaml: ap_ias_step
 };
 
+inline constexpr const char* k_default_trim_dataref = "sim/cockpit2/controls/elevator_trim";
+
+struct DirectTrimRuntime {
+    void* dataref = nullptr;
+    float min_trim = -1.0f;
+    float max_trim = 1.0f;
+    float up_delta = 0.0f;
+    float down_delta = 0.0f;
+};
+
 // Go: pkg.TrimWheels
 struct TrimWheels {
     std::string up_cmd;                  // yaml: up_cmd
     std::string down_cmd;                // yaml: down_cmd
     std::optional<double> sensitivity;   // yaml: sensitivity
     std::optional<int> window_ms;        // yaml: window_ms
+    std::string mode = "";               // empty or "command"; "dataref" enables direct trim
+    std::string dataref = "";
+    std::optional<float> min_trim = std::nullopt;
+    std::optional<float> max_trim = std::nullopt;
+    std::optional<float> full_turns = std::nullopt;
+    std::optional<float> detents_per_rotation_up = std::nullopt;
+    std::optional<float> detents_per_rotation_down = std::nullopt;
+    std::optional<DirectTrimRuntime> direct_runtime = std::nullopt;  // not serialized
 };
 
 // Go: pkg.Conditions — decides whether LEDs are on at all (e.g. all LEDs off

@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -353,7 +354,6 @@ std::optional<Leds> parse_leds_section(const YAML::Node& root) {
     return leds;
 }
 
-// trim_wheels: { up_cmd, down_cmd, sensitivity, window_ms }
 std::optional<TrimWheels> parse_trim_wheels_section(const YAML::Node& root) {
     const YAML::Node node = yaml_map(root, "trim_wheels");
     if (node.IsNull()) return std::nullopt;
@@ -362,6 +362,32 @@ std::optional<TrimWheels> parse_trim_wheels_section(const YAML::Node& root) {
     trim.down_cmd = yaml_str(node, "down_cmd").value_or("");
     trim.sensitivity = yaml_double(node, "sensitivity");
     trim.window_ms = yaml_int(node, "window_ms");
+    trim.mode = yaml_str(node, "mode").value_or("");
+    trim.dataref = yaml_str(node, "dataref").value_or("");
+    trim.min_trim = yaml_float(node, "min_trim");
+    trim.max_trim = yaml_float(node, "max_trim");
+    trim.full_turns = yaml_float(node, "full_turns");
+    trim.detents_per_rotation_up = yaml_float(node, "detents_per_rotation_up");
+    trim.detents_per_rotation_down = yaml_float(node, "detents_per_rotation_down");
+    if (!trim.mode.empty() && trim.mode != "command" && trim.mode != "dataref") {
+        throw YAML::RepresentationException(node.Mark(), "trim_wheels.mode must be command or dataref");
+    }
+    if (trim.mode == "dataref") {
+        const float minimum = trim.min_trim.value_or(-1.0f);
+        const float maximum = trim.max_trim.value_or(1.0f);
+        const float turns = trim.full_turns.value_or(10.0f);
+        const float up = trim.detents_per_rotation_up.value_or(24.0f);
+        const float down = trim.detents_per_rotation_down.value_or(24.0f);
+        if (!std::isfinite(minimum) || !std::isfinite(maximum) || minimum >= maximum ||
+            !std::isfinite(turns) || turns <= 0 || !std::isfinite(up) || up <= 0 ||
+            !std::isfinite(down) || down <= 0 ||
+            !std::isfinite((maximum - minimum) / up / turns) ||
+            !std::isfinite((maximum - minimum) / down / turns) ||
+            (maximum - minimum) / up / turns <= 0 ||
+            (maximum - minimum) / down / turns <= 0) {
+            throw YAML::RepresentationException(node.Mark(), "invalid direct trim range, turns, or detent counts");
+        }
+    }
     return trim;
 }
 
@@ -598,6 +624,26 @@ std::optional<std::string> setup_profile(Profile& profile, const DatarefAccessor
     if (!profile.leds) profile.leds = Leds{};
 
     bool has_errors = false;
+
+    if (profile.trim_wheels && profile.trim_wheels->mode == "dataref") {
+        TrimWheels& trim = *profile.trim_wheels;
+        trim.direct_runtime.reset();
+        const std::string& name = trim.dataref.empty() ? std::string(k_default_trim_dataref) : trim.dataref;
+        void* ref = accessors.find_dataref ? accessors.find_dataref(name) : nullptr;
+        if (!ref || !accessors.get_types || !(accessors.get_types(ref) & 2) ||
+            !accessors.can_write || !accessors.can_write(ref) || !accessors.get_float || !accessors.set_float) {
+            logger.Errorf("Direct trim dataref not found, not writable, or not a float: %s", name.c_str());
+            has_errors = true;
+        } else {
+            const float minimum = trim.min_trim.value_or(-1.0f);
+            const float maximum = trim.max_trim.value_or(1.0f);
+            const float turns = trim.full_turns.value_or(10.0f);
+            trim.direct_runtime = DirectTrimRuntime{
+                ref, minimum, maximum,
+                (maximum - minimum) / trim.detents_per_rotation_up.value_or(24.0f) / turns,
+                (maximum - minimum) / trim.detents_per_rotation_down.value_or(24.0f) / turns};
+        }
+    }
 
     logger.Infof("Loading LEDs");
     if (auto err = walk_section(*profile.leds, k_led_fields, std::size(k_led_fields), "LED", logger,

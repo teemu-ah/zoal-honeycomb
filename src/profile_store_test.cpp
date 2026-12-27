@@ -604,6 +604,13 @@ bool same_profile(const Profile& a, const Profile& b) {
     }
     if (a.trim_wheels.has_value() != b.trim_wheels.has_value()) return false;
     if (a.trim_wheels && b.trim_wheels) {
+        if (a.trim_wheels->mode != b.trim_wheels->mode ||
+            a.trim_wheels->dataref != b.trim_wheels->dataref ||
+            a.trim_wheels->min_trim != b.trim_wheels->min_trim ||
+            a.trim_wheels->max_trim != b.trim_wheels->max_trim ||
+            a.trim_wheels->full_turns != b.trim_wheels->full_turns ||
+            a.trim_wheels->detents_per_rotation_up != b.trim_wheels->detents_per_rotation_up ||
+            a.trim_wheels->detents_per_rotation_down != b.trim_wheels->detents_per_rotation_down) return false;
         if (a.trim_wheels->up_cmd != b.trim_wheels->up_cmd ||
             a.trim_wheels->down_cmd != b.trim_wheels->down_cmd) {
             return false;
@@ -681,6 +688,13 @@ void test_round_trip_load_save_reload() {
         "  down_cmd: sim/flightmodel/winches/hoist/reset\n"
         "  sensitivity: 0.5\n"
         "  window_ms: 100\n"
+        "  mode: dataref\n"
+        "  dataref: custom/trim\n"
+        "  min_trim: -2\n"
+        "  max_trim: 2\n"
+        "  full_turns: 12\n"
+        "  detents_per_rotation_up: 48\n"
+        "  detents_per_rotation_down: 24\n"
         "conditions:\n"
         "  bus_voltage:\n"
         "    datarefs:\n"

@@ -307,6 +307,7 @@ DatarefAccessors MakeDatarefAccessors() {
     accessors.set_int = [](void* ref, int value) {
         XPLMSetDatai(ref, value);
     };
+    accessors.can_write = [](void* ref) { return XPLMCanWriteDataRef(ref) != 0; };
     return accessors;
 }
 
