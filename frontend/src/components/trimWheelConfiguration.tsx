@@ -15,18 +15,21 @@ interface TrimWheelConfigurationProps {
   onTrimWheelsChange?: (nextTrimWheels: TrimWheelsEntry | undefined) => void;
 }
 
-interface TrimWheelsEntry {
-  up_cmd?: string;
-  down_cmd?: string;
-  sensitivity?: number;
-  window_ms?: number;
-  [key: string]: any;
-}
+type TrimWheelsEntry = pkg.TrimWheels;
 
 const DEFAULT_UP_COMMAND = "sim/flight_controls/pitch_trim_up_mech";
 const DEFAULT_DOWN_COMMAND = "sim/flight_controls/pitch_trim_down_mech";
 const DEFAULT_SENSITIVITY = 23;
 const DEFAULT_WINDOW_MS = 500;
+const DEFAULT_DATAREF = "sim/cockpit2/controls/elevator_trim";
+const DIRECT_FIELDS = [
+  {key: "min_trim", label: "Minimum Trim", defaultValue: -1},
+  {key: "max_trim", label: "Maximum Trim", defaultValue: 1},
+  {key: "full_turns", label: "Full Turns", defaultValue: 10},
+  {key: "detents_per_rotation_up", label: "Detents per Rotation Up", defaultValue: 24},
+  {key: "detents_per_rotation_down", label: "Detents per Rotation Down", defaultValue: 24},
+] as const;
+type DirectNumberField = typeof DIRECT_FIELDS[number]["key"];
 
 const NUMBER_FIELD_SX = {
   "& input[type=number]": {
@@ -56,6 +59,14 @@ function sanitizeTrimWheels(entry: TrimWheelsEntry): TrimWheelsEntry | undefined
     normalized.down_cmd = downCmd;
   }
 
+  const dataref = (normalized.dataref || "").trim();
+  if (dataref) normalized.dataref = dataref;
+  else delete normalized.dataref;
+  if (!normalized.mode || normalized.mode === "command") delete normalized.mode;
+  for (const {key} of DIRECT_FIELDS) {
+    if (normalized[key] === undefined) delete normalized[key];
+  }
+
   if (
     typeof normalized.sensitivity !== "number"
     || Number.isNaN(normalized.sensitivity)
@@ -83,8 +94,49 @@ function sanitizeTrimWheels(entry: TrimWheelsEntry): TrimWheelsEntry | undefined
   return normalized;
 }
 
+function DirectNumberInput(props: {
+  label: string;
+  value?: number;
+  defaultValue: number;
+  defaultLabel?: string;
+  invalid: boolean;
+  editable?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [draft, setDraft] = React.useState(props.value === undefined ? "" : String(props.value));
+  const focused = React.useRef(false);
+  React.useEffect(() => {
+    if (!focused.current) setDraft(props.value === undefined ? "" : String(props.value));
+  }, [props.value]);
+  const incomplete = draft !== "" && (draft.trim() === "" || !Number.isFinite(Number(draft)));
+
+  return <TextField
+    size="small"
+    label={props.label}
+    type="text"
+    inputProps={{inputMode: "decimal"}}
+    value={draft}
+    onFocus={() => { focused.current = true; }}
+    onChange={(event) => {
+      const next = event.target.value;
+      setDraft(next);
+      if (next === "" || (next.trim() !== "" && Number.isFinite(Number(next)))) props.onChange(next);
+    }}
+    onBlur={() => {
+      focused.current = false;
+      if (incomplete) setDraft(props.value === undefined ? "" : String(props.value));
+    }}
+    disabled={!props.editable}
+    error={props.invalid || incomplete}
+    sx={{width: 210, ...NUMBER_FIELD_SX}}
+    helperText={incomplete ? "Enter a valid number" : props.invalid
+      ? "Check the trim range and positive values" : `${props.defaultLabel ?? "Default"}: ${props.defaultValue}`}
+  />;
+}
+
 export default function TrimWheelConfiguration(props: TrimWheelConfigurationProps) {
-  const trimWheels = (props.trimWheels as TrimWheelsEntry | undefined) || {};
+  const trimWheels = props.trimWheels || {};
+  const directMode = trimWheels.mode === "dataref";
 
   const effectiveUpCommand = (trimWheels.up_cmd || "").trim() || DEFAULT_UP_COMMAND;
   const effectiveDownCommand = (trimWheels.down_cmd || "").trim() || DEFAULT_DOWN_COMMAND;
@@ -108,7 +160,10 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
     } else if (field === "window_ms") {
       const parsed = Number.parseInt(rawValue, 10);
       next.window_ms = rawValue === "" || Number.isNaN(parsed) ? undefined : parsed;
-    } else {
+    } else if (DIRECT_FIELDS.some(({key}) => key === field)) {
+      const parsed = Number(rawValue);
+      next[field as DirectNumberField] = rawValue === "" || !Number.isFinite(parsed) ? undefined : parsed;
+    } else if (field === "up_cmd" || field === "down_cmd" || field === "dataref" || field === "mode") {
       next[field] = rawValue;
     }
 
@@ -131,7 +186,7 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
             <Typography variant="h6" sx={{fontWeight: 700, color: "rgba(229, 244, 255, 0.96)"}}>
               Trim Wheel Behavior
             </Typography>
-            <Chip
+            {!directMode && <Chip
               label={`Sensitivity: ${effectiveSensitivity}`}
               size="small"
               sx={{
@@ -139,8 +194,8 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
                 border: "1px solid rgba(152, 207, 247, 0.35)",
                 backgroundColor: "rgba(29, 73, 108, 0.36)"
               }}
-            />
-            <Chip
+            />}
+            {!directMode && <Chip
               label={`Window: ${effectiveWindowMs} ms`}
               size="small"
               sx={{
@@ -148,9 +203,57 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
                 border: "1px solid rgba(152, 207, 247, 0.35)",
                 backgroundColor: "rgba(29, 73, 108, 0.36)"
               }}
-            />
+            />}
           </Stack>
 
+          <TextField
+            select
+            SelectProps={{native: true}}
+            label="Trim Mode"
+            size="small"
+            value={directMode ? "dataref" : "command"}
+            onChange={(event) => updateField("mode", event.target.value)}
+            disabled={!props.editable}
+          >
+            <option value="command">Commands</option>
+            <option value="dataref">Direct Dataref</option>
+          </TextField>
+
+          {directMode ? <>
+            <Typography variant="body2" sx={{color: "rgba(199, 222, 241, 0.8)", textAlign: "left"}}>
+              Each Begin event changes trim by (maximum - minimum) / detents / full turns.
+              Leave fields blank for defaults.
+            </Typography>
+            <TextField
+              size="small"
+              label="Trim Dataref"
+              value={trimWheels.dataref || ""}
+              onChange={(event) => updateField("dataref", event.target.value)}
+              fullWidth
+              disabled={!props.editable}
+              helperText={`Default: ${DEFAULT_DATAREF}; must be a writable float dataref.`}
+            />
+            <Stack direction="row" spacing={1.2} sx={{flexWrap: "wrap", rowGap: 1}}>
+              {DIRECT_FIELDS.map(({key, label, defaultValue}) => {
+                const value = trimWheels[key];
+                const minimum = trimWheels.min_trim ?? -1;
+                const maximum = trimWheels.max_trim ?? 1;
+                const invalid = (key === "min_trim" || key === "max_trim")
+                  ? minimum >= maximum
+                  : value !== undefined && value <= 0;
+                return <DirectNumberInput
+                  key={key}
+                  label={label}
+                  value={value}
+                  defaultValue={defaultValue}
+                  defaultLabel={key === "full_turns" ? "Default (C172)" : undefined}
+                  onChange={(next) => updateField(key, next)}
+                  editable={props.editable}
+                  invalid={invalid}
+                />;
+              })}
+            </Stack>
+          </> : <>
           <Typography variant="body2" sx={{color: "rgba(199, 222, 241, 0.8)", textAlign: "left"}}>
             Configure the command pair and acceleration curve for the Bravo trim wheel. Leave any field blank to use defaults.
           </Typography>
@@ -210,6 +313,7 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
               Effective Down Command: {effectiveDownCommand}
             </Typography>
           </Stack>
+          </>}
         </Stack>
       </Card>
     </Box>

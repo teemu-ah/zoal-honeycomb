@@ -93,6 +93,14 @@ Each step can use:
 - Fixed value (`value`)
 - Dataref source (`datarefs[0]`)
 
+### Trim Wheels
+
+Select **Commands** for the existing command and acceleration settings, or
+**Direct Dataref** to adjust a writable float dataref on each Begin event.
+Direct mode defaults to `sim/cockpit2/controls/elevator_trim`, a range of
+-1 to 1, 10 full turns, and 24 up / 24 down detents per rotation. Save YAML to
+apply the selected mode to the active profile.
+
 ### Knob Acceleration
 
 How much faster the AP knob changes a value when you turn it quickly. This is

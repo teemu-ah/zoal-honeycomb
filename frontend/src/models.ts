@@ -89,6 +89,13 @@ export namespace pkg {
 		down_cmd?: string;
 		sensitivity?: number;
 		window_ms?: number;
+		mode?: string;
+		dataref?: string;
+		min_trim?: number;
+		max_trim?: number;
+		full_turns?: number;
+		detents_per_rotation_up?: number;
+		detents_per_rotation_down?: number;
 	}
 	export interface ConditionProfile {
 		datarefs?: DatarefCondition[];
