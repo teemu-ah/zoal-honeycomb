@@ -14,8 +14,8 @@
 //                         verbatim). No try/catch — goplane's has none either
 //                         (a missing ref nil-derefs in Go; the C++ lookup
 //                         simply finds nothing and returns).
-//   CommandTrampoline   — same registry pattern for command refcons, wrapped
-//                         in try/catch mirroring goplane's panic-recover
+//   CommandTrampoline   — the refcon points to a persistent command entry,
+//                         wrapped in try/catch mirroring goplane's panic-recover
 //                         (which logs "Error during commandCallback: %v" via
 //                         the RAW DebugString — no "[plugin]" prefix, no
 //                         level, no trailing newline — and returns 0; the
@@ -66,20 +66,15 @@ struct MenuEntry {
 std::map<void*, std::unique_ptr<MenuEntry>> g_menus;
 std::uint64_t g_menu_key = 0;
 
-// Command registry: same pattern for command refcons (goplane's callbacks
-// map).
+// Entries are kept alive for the lifetime of the registered XPLM callbacks.
 struct CommandEntry {
     CommandHandler handler;
     std::string ref;  // Go: regInfo.ref — the command's string ref
 };
-std::map<void*, std::unique_ptr<CommandEntry>> g_commands;
-std::uint64_t g_command_key = 0;
+std::vector<std::unique_ptr<CommandEntry>> g_commands;
 
-// The self-generated unique refcon: X-Plane echoes the refcon verbatim, so a
-// small integer-as-pointer works as a registry key. goplane uses a leaked
-// CString id instead; both give process-lifetime uniqueness.
+// X-Plane echoes this menu refcon verbatim.
 void* MakeMenuKey() { return reinterpret_cast<void*>(static_cast<std::uintptr_t>(++g_menu_key)); }
-void* MakeCommandKey() { return reinterpret_cast<void*>(static_cast<std::uintptr_t>(++g_command_key)); }
 
 // ---- C trampolines ----
 
@@ -96,7 +91,7 @@ void MenuTrampoline(void* menu_ref, void* item_ref) {
 }
 
 // X-Plane's command callback (XPLMCommandCallback_f): the refcon is the
-// registry key. The try/catch mirrors goplane's panic-recover; the error line
+// persistent entry. The try/catch mirrors goplane's panic-recover; the error line
 // is written RAW (no "[plugin]" prefix, no trailing newline) exactly as
 // goplane's DebugString call does.
 void LogCommandError(const char* what) {
@@ -105,11 +100,9 @@ void LogCommandError(const char* what) {
 
 int CommandTrampoline(XPLMCommandRef command, XPLMCommandPhase phase, void* refcon) {
     try {
-        auto it = g_commands.find(refcon);
-        if (it == g_commands.end()) {
-            return 0;
-        }
-        return it->second->handler(command, static_cast<CommandPhase>(phase), it->second->ref);
+        auto* entry = static_cast<CommandEntry*>(refcon);
+        if (!entry) return 0;
+        return entry->handler(command, static_cast<CommandPhase>(phase), entry->ref);
     } catch (const std::exception& e) {
         LogCommandError(e.what());
         return 0;
@@ -337,9 +330,9 @@ CommandHooks MakeCommandHooks() {
         auto entry = std::make_unique<CommandEntry>();
         entry->handler = std::move(handler);
         entry->ref = ref;
-        void* key = MakeCommandKey();
-        g_commands.emplace(key, std::move(entry));
-        XPLMRegisterCommandHandler(command, CommandTrampoline, hold ? 1 : 0, key);
+        void* refcon = entry.get();
+        g_commands.push_back(std::move(entry));
+        XPLMRegisterCommandHandler(command, CommandTrampoline, hold ? 1 : 0, refcon);
     };
     return hooks;
 }
