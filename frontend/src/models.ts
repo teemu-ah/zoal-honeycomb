@@ -96,6 +96,9 @@ export namespace pkg {
 		full_turns?: number;
 		detents_per_rotation_up?: number;
 		detents_per_rotation_down?: number;
+		source?: string;
+		hold_ms?: number;
+		hold_cap_ms?: number;
 	}
 	export interface ConditionProfile {
 		datarefs?: DatarefCondition[];

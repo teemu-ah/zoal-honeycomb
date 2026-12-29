@@ -63,6 +63,7 @@ function sanitizeTrimWheels(entry: TrimWheelsEntry): TrimWheelsEntry | undefined
   if (dataref) normalized.dataref = dataref;
   else delete normalized.dataref;
   if (!normalized.mode || normalized.mode === "command") delete normalized.mode;
+  if (!normalized.source || normalized.source === "xplane") delete normalized.source;
   for (const {key} of DIRECT_FIELDS) {
     if (normalized[key] === undefined) delete normalized[key];
   }
@@ -99,6 +100,7 @@ function DirectNumberInput(props: {
   value?: number;
   defaultValue: number;
   defaultLabel?: string;
+  errorText?: string;
   invalid: boolean;
   editable?: boolean;
   onChange: (value: string) => void;
@@ -130,13 +132,15 @@ function DirectNumberInput(props: {
     error={props.invalid || incomplete}
     sx={{width: 210, ...NUMBER_FIELD_SX}}
     helperText={incomplete ? "Enter a valid number" : props.invalid
-      ? "Check the trim range and positive values" : `${props.defaultLabel ?? "Default"}: ${props.defaultValue}`}
+      ? props.errorText ?? "Check the trim range and positive values" : `${props.defaultLabel ?? "Default"}: ${props.defaultValue}`}
   />;
 }
 
 export default function TrimWheelConfiguration(props: TrimWheelConfigurationProps) {
   const trimWheels = props.trimWheels || {};
   const directMode = trimWheels.mode === "dataref";
+  const hidSource = trimWheels.source === "hid";
+  const holdMode = trimWheels.mode === "command_hold";
 
   const effectiveUpCommand = (trimWheels.up_cmd || "").trim() || DEFAULT_UP_COMMAND;
   const effectiveDownCommand = (trimWheels.down_cmd || "").trim() || DEFAULT_DOWN_COMMAND;
@@ -163,6 +167,13 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
     } else if (DIRECT_FIELDS.some(({key}) => key === field)) {
       const parsed = Number(rawValue);
       next[field as DirectNumberField] = rawValue === "" || !Number.isFinite(parsed) ? undefined : parsed;
+    } else if (field === "hold_ms" || field === "hold_cap_ms") {
+      const parsed = Number(rawValue);
+      next[field] = rawValue === "" || !Number.isFinite(parsed) ? undefined : parsed;
+    } else if (field === "source") {
+      next.source = rawValue;
+      if (rawValue === "hid" && !directMode) next.mode = "command_hold";
+      if (rawValue !== "hid" && holdMode) next.mode = "command";
     } else if (field === "up_cmd" || field === "down_cmd" || field === "dataref" || field === "mode") {
       next[field] = rawValue;
     }
@@ -186,7 +197,7 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
             <Typography variant="h6" sx={{fontWeight: 700, color: "rgba(229, 244, 255, 0.96)"}}>
               Trim Wheel Behavior
             </Typography>
-            {!directMode && <Chip
+            {!directMode && !holdMode && <Chip
               label={`Sensitivity: ${effectiveSensitivity}`}
               size="small"
               sx={{
@@ -195,7 +206,7 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
                 backgroundColor: "rgba(29, 73, 108, 0.36)"
               }}
             />}
-            {!directMode && <Chip
+            {!directMode && !holdMode && <Chip
               label={`Window: ${effectiveWindowMs} ms`}
               size="small"
               sx={{
@@ -206,22 +217,40 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
             />}
           </Stack>
 
+          <Typography variant="body2" sx={{color: "rgba(199, 222, 241, 0.8)", textAlign: "left"}}>
+            Settings-&gt;Joystic-&gt;Bravo Throttle Quadrant assign:<br />
+            Throttle Buttons (GA) 1: Bravo pitch trim down pressed, and 2: Bravo pitch trim up pressed.
+          </Typography>
+
+          <TextField
+            select
+            SelectProps={{native: true}}
+            label="Trim Input"
+            size="small"
+            value={hidSource ? "hid" : "xplane"}
+            onChange={(event) => updateField("source", event.target.value)}
+            disabled={!props.editable}
+          >
+            <option value="xplane">X-Plane Commands</option>
+            <option value="hid">Bravo HID (macOS, experimental)</option>
+          </TextField>
           <TextField
             select
             SelectProps={{native: true}}
             label="Trim Mode"
             size="small"
-            value={directMode ? "dataref" : "command"}
+            value={directMode ? "dataref" : holdMode ? "command_hold" : "command"}
             onChange={(event) => updateField("mode", event.target.value)}
             disabled={!props.editable}
           >
-            <option value="command">Commands</option>
+            {!hidSource && <option value="command">Commands</option>}
+            {hidSource && <option value="command_hold">Command Hold</option>}
             <option value="dataref">Direct Dataref</option>
           </TextField>
 
           {directMode ? <>
             <Typography variant="body2" sx={{color: "rgba(199, 222, 241, 0.8)", textAlign: "left"}}>
-              Each Begin event changes trim by (maximum - minimum) / detents / full turns.
+              Each {hidSource ? "HID pulse" : "Begin event"} changes trim by (maximum - minimum) / detents / full turns.
               Leave fields blank for defaults.
             </Typography>
             <TextField
@@ -255,7 +284,9 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
             </Stack>
           </> : <>
           <Typography variant="body2" sx={{color: "rgba(199, 222, 241, 0.8)", textAlign: "left"}}>
-            Configure the command pair and acceleration curve for the Bravo trim wheel. Leave any field blank to use defaults.
+            {holdMode
+              ? "Each pulse adds base hold * 24 / detents for its direction. Calibrate for the aircraft's trim rate."
+              : "Configure the command pair and acceleration curve for the Bravo trim wheel. Leave any field blank to use defaults."}
           </Typography>
 
           <TextField
@@ -278,7 +309,29 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
             helperText={`Default: ${DEFAULT_DOWN_COMMAND}`}
           />
 
-          <Stack direction="row" spacing={1.2} sx={{flexWrap: "wrap"}}>
+          {holdMode ? <Stack direction="row" spacing={1.2} sx={{flexWrap: "wrap", rowGap: 1}}>
+            {([
+              {key: "hold_ms", label: "Base Hold (ms)", defaultValue: 50},
+              {key: "hold_cap_ms", label: "Maximum Hold (ms)", defaultValue: 200},
+            ] as const).map(({key, label, defaultValue}) => {
+              const value = trimWheels[key];
+              const hold = trimWheels.hold_ms ?? 50;
+              const cap = trimWheels.hold_cap_ms ?? 200;
+              const invalid = (value !== undefined && (!Number.isInteger(value) || value <= 0))
+                || hold > cap || cap > 60000;
+              return <DirectNumberInput key={key} label={label} value={value}
+                defaultValue={defaultValue} invalid={invalid} editable={props.editable}
+                errorText="Use positive whole milliseconds; hold <= cap <= 60000."
+                onChange={(next) => updateField(key, next)} />;
+            })}
+            {DIRECT_FIELDS.filter(({key}) => key === "detents_per_rotation_up" || key === "detents_per_rotation_down")
+              .map(({key, label, defaultValue}) => {
+                const value = trimWheels[key];
+                return <DirectNumberInput key={key} label={label} value={value}
+                  defaultValue={defaultValue} invalid={value !== undefined && value <= 0}
+                  editable={props.editable} onChange={(next) => updateField(key, next)} />;
+              })}
+          </Stack> : <Stack direction="row" spacing={1.2} sx={{flexWrap: "wrap"}}>
             <TextField
               size="small"
               label="Sensitivity"
@@ -299,11 +352,11 @@ export default function TrimWheelConfiguration(props: TrimWheelConfigurationProp
               sx={{width: 180, ...NUMBER_FIELD_SX}}
               helperText={`Default: ${DEFAULT_WINDOW_MS}`}
             />
-          </Stack>
+          </Stack>}
 
-          <Typography variant="caption" sx={{textAlign: "left", color: "rgba(173, 204, 229, 0.75)"}}>
+          {!holdMode && <Typography variant="caption" sx={{textAlign: "left", color: "rgba(173, 204, 229, 0.75)"}}>
             Higher sensitivity sends more repeated commands when the wheel is turned quickly. Window defines how long acceleration is active.
-          </Typography>
+          </Typography>}
 
           <Stack spacing={0.3}>
             <Typography variant="caption" sx={{textAlign: "left", color: "rgba(173, 204, 229, 0.75)"}}>
