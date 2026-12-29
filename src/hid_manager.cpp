@@ -6,9 +6,13 @@
 #include "hid_manager.h"
 
 #include <chrono>
+#include <mutex>
 #include <thread>
 
 #include "hidapi.h"
+#ifdef __APPLE__
+#include "hidapi_darwin.h"
+#endif
 
 namespace zoal {
 
@@ -48,6 +52,14 @@ std::string hid_error_string(const wchar_t* wcs) {
 
 }  // namespace
 
+hid_device* OpenBravo(std::string& error) {
+    static std::mutex open_mutex;
+    std::lock_guard<std::mutex> lock(open_mutex);
+    hid_device* device = hid_open(bravo::Vendor, bravo::Product, nullptr);
+    error = device ? std::string() : hid_error_string(hid_error(nullptr));
+    return device;
+}
+
 void BuildBravoReport(std::uint8_t* report, const LedState& leds) {
     // Go, inline in UpdateLeds:
     //   buffer[0] = 0x0; buffer[1] = AUTO_PILOT_W; buffer[2] = LANDING_GEAR_W;
@@ -72,10 +84,10 @@ HidManager::HidManager(Logger& logger, LedState& leds,
     //   else { bravo.Close() }
     // go-hid's OpenFirst is hid_open(vid, pid, nil); its error wraps
     // hid_error(nil) (the package-level Error()).
-    hid_device* device = hid_open(bravo::Vendor, bravo::Product, nullptr);
+    std::string error;
+    hid_device* device = OpenBravo(error);
     if (device == nullptr) {
-        logger_.Errorf("failed to open device: %s",
-                       hid_error_string(hid_error(nullptr)).c_str());
+        logger_.Errorf("failed to open device: %s", error.c_str());
         if (on_device_absent_) on_device_absent_("Bravo device not found");
         bravo_connected_.store(false, std::memory_order_relaxed);
         return;
@@ -87,7 +99,7 @@ HidManager::HidManager(Logger& logger, LedState& leds,
 
 HidManager::~HidManager() {
     // Safety net (deliberate difference #5): a manager destroyed without
-    // Exit() must not leak a hot-spinning thread. Exit() remains the full
+    // Exit() must not leak a worker thread. Exit() remains the full
     // Go-equivalent teardown.
     stop_.store(true, std::memory_order_relaxed);
     if (send_thread_.joinable()) send_thread_.join();
@@ -109,16 +121,18 @@ void HidManager::send_loop() {
             logger_.Infof("UpdateLeds: Context canceled, exiting goroutine");
             return;
         }
-        // Go: if BRAVO_CONNECTED == false || PROFILE_LOADED == false { continue }
-        // — hot spin (mirrored quirk; header note).
         if (!bravo_connected_.load(std::memory_order_relaxed) ||
             !profile_loaded_.load(std::memory_order_relaxed)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }
         // Go, under LED_STATE_CHANGED_LOCK:
         //   ledStateChanged := LED_STATE_CHANGED; LED_STATE_CHANGED = false
         const bool led_state_changed = leds_.consume_changed();
-        if (!led_state_changed) continue;  // Go: if ledStateChanged { ... }
+        if (!led_state_changed) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
 
         // Go: Debugf("LED_STATE_CHANGED: %v", LED_STATE_CHANGED) — prints the
         // global *after* it was cleared, so it always logs "false" (quirk;
@@ -131,12 +145,10 @@ void HidManager::send_loop() {
         BuildBravoReport(report_.data(), leds_);
         // Go: bravo, err := hid.OpenFirst(Vendor, Product) — fresh open per
         // iteration (mirrored quirk: no persistent handle).
-        hid_device* device = hid_open(bravo::Vendor, bravo::Product, nullptr);
+        std::string error;
+        hid_device* device = OpenBravo(error);
         if (device == nullptr) {
-            // Go: Errorf("failed to open device: %v", err); continue — hot
-            // spin on persistent failure (mirrored quirk).
-            logger_.Errorf("failed to open device: %s",
-                           hid_error_string(hid_error(nullptr)).c_str());
+            logger_.Errorf("failed to open device: %s", error.c_str());
             continue;
         }
         // Go: x, err := bravo.SendFeatureReport(buffer); go-hid returns
@@ -182,10 +194,10 @@ void HidManager::Exit() {
     report_[3] = 0;
     report_[4] = 0;
 
-    hid_device* device = hid_open(bravo::Vendor, bravo::Product, nullptr);
+    std::string error;
+    hid_device* device = OpenBravo(error);
     if (device == nullptr) {
-        logger_.Errorf("failed to open device: %s",
-                       hid_error_string(hid_error(nullptr)).c_str());
+        logger_.Errorf("failed to open device: %s", error.c_str());
         // Go quirk (deliberate difference #4): Exit does *not* return on this
         // error, so it goes on to call bravo.SendFeatureReport on a nil
         // *Device → panic. Here: log, still run hid_exit, return gracefully.
@@ -233,6 +245,10 @@ std::unique_ptr<HidManager> NewBravoService(
         // callers must null-check.
         return nullptr;
     }
+#ifdef __APPLE__
+    // Both X-Plane and this plugin need access to the Bravo at the same time.
+    hid_darwin_set_open_exclusive(0);
+#endif
     auto manager =
         std::make_unique<HidManager>(logger, leds, std::move(on_device_absent));
     // Go: bravoSvc.UpdateLeds() — start the send loop.

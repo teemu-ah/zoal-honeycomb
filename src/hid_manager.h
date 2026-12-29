@@ -46,14 +46,8 @@
 //      so that line always reads "false" — a quirk/bug in the original;
 //      printing the consumed value is what the line was meant to show.
 //
-// Mirrored quirks (kept on purpose so both sides behave identically during
-// the transition):
-//
-//   * The send loop hot-spins (no sleep) while disconnected, while no
-//     profile is loaded, while no LED change is pending, and while opening
-//     the device keeps failing — it only sleeps 100 ms after a send attempt.
-//     Go burns a scheduler preemption point the same way; here it burns a
-//     thread.
+// The LED loop sleeps briefly when idle so it does not contend with input.
+// Mirrored quirks (kept on purpose during the transition):
 //   * The device is opened fresh for every changed iteration and closed
 //     after the send (no persistent handle).
 //   * Exit() early-returns when disconnected, so hid_exit() is never called
@@ -78,6 +72,7 @@
 
 #include "led_state.h"
 #include "logger.h"
+#include "hidapi.h"
 
 namespace zoal {
 
@@ -96,6 +91,9 @@ constexpr std::size_t ReportSize = 65;
 // unit-tested without hardware. Writes only [0..4]; the rest of the buffer
 // keeps whatever the caller initialized it to (Go: zero, forever).
 void BuildBravoReport(std::uint8_t* report, const LedState& leds);
+
+// HIDAPI's global error state is shared by opens on the LED and input threads.
+hid_device* OpenBravo(std::string& error);
 
 class HidManager {
 public:

@@ -86,8 +86,7 @@ void test_factory_probe_paths() {
 void test_send_loop_alive() {
     // The loop only acts on a latched change while connected and a profile is
     // loaded. Latch one change and give it a moment: with hardware it sends
-    // (Debugf "bytes written"); without, it hot-spins on open failures
-    // (Errorf). Either way the loop is provably running.
+    // (Debugf "bytes written"); without, the probe logs an open failure.
     zoal::LedState leds;
     CapturingLogger logger;
     auto manager = zoal::NewBravoService(logger, leds);
@@ -107,7 +106,7 @@ void test_send_loop_alive() {
 
 void test_destructor_without_exit() {
     // Safety net (deliberate difference #5): a manager destroyed without Exit()
-    // must not leak a hot-spinning thread. If the thread weren't stopped, the
+    // must not leak a worker thread. If the thread weren't stopped, the
     // destructor would hang here (test timeout = failure). Go leaks the
     // goroutine until process exit instead.
     zoal::LedState leds;
