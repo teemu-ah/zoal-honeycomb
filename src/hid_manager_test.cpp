@@ -16,6 +16,7 @@
 //   * teardown (Exit and/or the destructor) never hangs or crashes
 
 #include "hid_manager.h"
+#include "bravo_trim_input.h"
 #include "test_logger.h"
 
 #include <cassert>
@@ -34,6 +35,36 @@ bool contains(const std::vector<std::string>& messages, const std::string& needl
     for (const std::string& m : messages)
         if (m.find(needle) != std::string::npos) return true;
     return false;
+}
+
+void test_input_and_led_handle_coexist() {
+#ifdef __APPLE__
+    zoal::LedState leds;
+    CapturingLogger logger;
+    auto manager = zoal::NewBravoService(logger, leds);
+    if (manager->bravo_connected()) {
+        zoal::BravoTrimInput input;
+        input.start();
+        zoal::HidTrimBatch batch;
+        for (int i = 0; i < 100; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            batch = input.drain();
+            if (batch.status != zoal::HidTrimStatus::Opening) break;
+        }
+        if (batch.status != zoal::HidTrimStatus::Connected)
+            std::fprintf(stderr, "HID input failed: %s\n", batch.error.c_str());
+        assert(batch.status == zoal::HidTrimStatus::Connected);
+        manager->set_profile_loaded(true);
+        leds.update_changed(true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        assert(contains(logger.snapshot(), "bytes written: 65"));
+        input.stop();
+        std::puts("hid_manager_test: shared Bravo input and LED handles opened");
+    } else {
+        std::puts("hid_manager_test: shared-device check skipped (Bravo unavailable)");
+    }
+    manager->Exit();
+#endif
 }
 
 void test_build_bravo_report_layout() {
@@ -122,6 +153,7 @@ int main() {
     test_factory_probe_paths();
     test_send_loop_alive();
     test_destructor_without_exit();
+    test_input_and_led_handle_coexist();
     std::printf("hid_manager_test: OK\n");
     return 0;
 }
