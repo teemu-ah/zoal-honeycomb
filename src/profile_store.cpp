@@ -598,6 +598,9 @@ void emit_trim_wheels(YAML::Emitter& out, const TrimWheels& trim) {
         out << YAML::Key << "detents_per_rotation_up" << YAML::Value << go_format_float(*trim.detents_per_rotation_up, 32);
     if (trim.detents_per_rotation_down)
         out << YAML::Key << "detents_per_rotation_down" << YAML::Value << go_format_float(*trim.detents_per_rotation_down, 32);
+    if (!trim.source.empty()) out << YAML::Key << "source" << YAML::Value << trim.source;
+    if (trim.hold_ms) out << YAML::Key << "hold_ms" << YAML::Value << *trim.hold_ms;
+    if (trim.hold_cap_ms) out << YAML::Key << "hold_cap_ms" << YAML::Value << *trim.hold_cap_ms;
     out << YAML::EndMap;
 }
 

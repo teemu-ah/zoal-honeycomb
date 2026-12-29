@@ -22,6 +22,7 @@
 //     type errors produce.
 
 #include "profile_loader.h"
+#include "trim_hold.h"
 
 #include <algorithm>
 #include <array>
@@ -369,8 +370,22 @@ std::optional<TrimWheels> parse_trim_wheels_section(const YAML::Node& root) {
     trim.full_turns = yaml_float(node, "full_turns");
     trim.detents_per_rotation_up = yaml_float(node, "detents_per_rotation_up");
     trim.detents_per_rotation_down = yaml_float(node, "detents_per_rotation_down");
-    if (!trim.mode.empty() && trim.mode != "command" && trim.mode != "dataref") {
-        throw YAML::RepresentationException(node.Mark(), "trim_wheels.mode must be command or dataref");
+    trim.source = yaml_str(node, "source").value_or("");
+    trim.hold_ms = yaml_int(node, "hold_ms");
+    trim.hold_cap_ms = yaml_int(node, "hold_cap_ms");
+    if (!trim.source.empty() && trim.source != "xplane" && trim.source != "hid") {
+        throw YAML::RepresentationException(node.Mark(), "trim_wheels.source must be xplane or hid");
+    }
+    if (!trim.mode.empty() && trim.mode != "command" && trim.mode != "dataref" &&
+        trim.mode != "command_hold") {
+        throw YAML::RepresentationException(node.Mark(), "trim_wheels.mode must be command, dataref, or command_hold");
+    }
+    if ((trim.source == "hid" && trim.mode != "dataref" && trim.mode != "command_hold") ||
+        (trim.source != "hid" && trim.mode == "command_hold")) {
+        throw YAML::RepresentationException(node.Mark(), "HID trim requires dataref or command_hold mode; command_hold requires HID");
+    }
+    if (trim.mode == "command_hold" && !normalized_trim_holds(trim)) {
+        throw YAML::RepresentationException(node.Mark(), "invalid trim hold, cap, or detent counts");
     }
     if (trim.mode == "dataref") {
         const float minimum = trim.min_trim.value_or(-1.0f);

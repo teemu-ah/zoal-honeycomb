@@ -610,7 +610,10 @@ bool same_profile(const Profile& a, const Profile& b) {
             a.trim_wheels->max_trim != b.trim_wheels->max_trim ||
             a.trim_wheels->full_turns != b.trim_wheels->full_turns ||
             a.trim_wheels->detents_per_rotation_up != b.trim_wheels->detents_per_rotation_up ||
-            a.trim_wheels->detents_per_rotation_down != b.trim_wheels->detents_per_rotation_down) return false;
+            a.trim_wheels->detents_per_rotation_down != b.trim_wheels->detents_per_rotation_down ||
+            a.trim_wheels->source != b.trim_wheels->source ||
+            a.trim_wheels->hold_ms != b.trim_wheels->hold_ms ||
+            a.trim_wheels->hold_cap_ms != b.trim_wheels->hold_cap_ms) return false;
         if (a.trim_wheels->up_cmd != b.trim_wheels->up_cmd ||
             a.trim_wheels->down_cmd != b.trim_wheels->down_cmd) {
             return false;

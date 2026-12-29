@@ -487,7 +487,14 @@ void test_direct_trim_invalid_settings() {
     for (const char* field : {
              "mode: unknown", "mode: dataref\n  min_trim: 2\n  max_trim: 1",
              "mode: dataref\n  full_turns: 0", "mode: dataref\n  detents_per_rotation_up: -1",
-             "mode: dataref\n  detents_per_rotation_down: .inf"}) {
+             "mode: dataref\n  detents_per_rotation_down: .inf",
+             "source: unknown\n  mode: dataref", "source: hid\n  mode: command",
+             "mode: command_hold", "source: hid\n  mode: command_hold\n  hold_ms: 0",
+             "source: hid\n  mode: command_hold\n  hold_ms: 201\n  hold_cap_ms: 200",
+             "source: hid\n  mode: command_hold\n  hold_cap_ms: 60001",
+             "source: hid\n  mode: command_hold\n  detents_per_rotation_up: 0",
+             "source: hid\n  mode: command_hold\n  detents_per_rotation_down: .inf",
+             "source: hid\n  mode: command_hold\n  detents_per_rotation_up: 1e30"}) {
         bool rejected = false;
         try {
             (void)zoal::parse_profile_text(std::string("trim_wheels:\n  ") + field + "\n");

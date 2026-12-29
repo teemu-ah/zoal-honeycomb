@@ -421,6 +421,9 @@ std::string profile_json(const Profile& profile) {
         if (t.full_turns) trim.raw("full_turns", go_format_float(*t.full_turns, 32));
         if (t.detents_per_rotation_up) trim.raw("detents_per_rotation_up", go_format_float(*t.detents_per_rotation_up, 32));
         if (t.detents_per_rotation_down) trim.raw("detents_per_rotation_down", go_format_float(*t.detents_per_rotation_down, 32));
+        trim.text_if("source", t.source);
+        if (t.hold_ms) trim.raw("hold_ms", std::to_string(*t.hold_ms));
+        if (t.hold_cap_ms) trim.raw("hold_cap_ms", std::to_string(*t.hold_cap_ms));
         out.raw("trim_wheels", trim.done());
     }
     if (profile.conditions) {

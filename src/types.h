@@ -202,6 +202,9 @@ struct TrimWheels {
     std::optional<float> detents_per_rotation_up = std::nullopt;
     std::optional<float> detents_per_rotation_down = std::nullopt;
     std::optional<DirectTrimRuntime> direct_runtime = std::nullopt;  // not serialized
+    std::string source = "";             // empty or "xplane"; "hid" reads the Bravo
+    std::optional<int> hold_ms = std::nullopt;
+    std::optional<int> hold_cap_ms = std::nullopt;
 };
 
 // Go: pkg.Conditions — decides whether LEDs are on at all (e.g. all LEDs off

@@ -88,7 +88,8 @@ void test_save_create_delete() {
               "[0, {\"metadata\":{\"name\":\"null\",\"description\":\"" + text +
                   "\",\"selectors\":[\"12\",\"~\"]},\"trim_wheels\":{\"sensitivity\":2.5,\"window_ms\":null,"
                   "\"mode\":\"dataref\",\"dataref\":\"custom/trim\",\"min_trim\":-2,\"max_trim\":2,"
-                  "\"full_turns\":12,\"detents_per_rotation_up\":48,\"detents_per_rotation_down\":24}}]") == "null");
+                  "\"full_turns\":12,\"detents_per_rotation_up\":48,\"detents_per_rotation_down\":24,"
+                  "\"source\":\"hid\",\"hold_ms\":50,\"hold_cap_ms\":200}}]") == "null");
     assert(fx.changes == 1);
     const zoal::Profile saved = zoal::parse_profile_text(fx.read("user profiles/B738.yaml"));
     assert(saved.metadata->name == "null");
@@ -99,9 +100,13 @@ void test_save_create_delete() {
     assert(*saved.trim_wheels->min_trim == -2 && *saved.trim_wheels->max_trim == 2);
     assert(*saved.trim_wheels->full_turns == 12 && *saved.trim_wheels->detents_per_rotation_up == 48 &&
            *saved.trim_wheels->detents_per_rotation_down == 24);
+    assert(saved.trim_wheels->source == "hid" && *saved.trim_wheels->hold_ms == 50 &&
+           *saved.trim_wheels->hold_cap_ms == 200);
     const std::string profiles = ok(api, "GetProfiles");
     assert(profiles.find(R"("detents_per_rotation_up":48)") != std::string::npos);
     assert(profiles.find(R"("detents_per_rotation_down":24)") != std::string::npos);
+    assert(profiles.find(R"("source":"hid")") != std::string::npos);
+    assert(profiles.find(R"("hold_cap_ms":200)") != std::string::npos);
     assert(!api.handle("SaveProfileByIndex", R"([0,{"trim_wheels":{"mode":"dataref","full_turns":0}}])").ok);
 
     const std::string path = ok(api, "CreateProfileFromDefault", R"(["C172","Cessna","",["Cessna 172"]])");
@@ -117,6 +122,14 @@ void test_save_create_delete() {
     assert(fx.changes == 3);
     ok(api, "ReloadProfiles");
     assert(fx.changes == 4);
+    assert(ok(api, "SaveProfileByIndex",
+              R"([0,{"trim_wheels":{"source":"hid","mode":"command_hold","up_cmd":"custom/up","down_cmd":"custom/down","hold_ms":25,"hold_cap_ms":300,"detents_per_rotation_up":48,"detents_per_rotation_down":24}}])") == "null");
+    const zoal::Profile hold = zoal::parse_profile_text(fx.read("user profiles/B738.yaml"));
+    assert(hold.trim_wheels->source == "hid" && hold.trim_wheels->mode == "command_hold");
+    assert(*hold.trim_wheels->hold_ms == 25 && *hold.trim_wheels->hold_cap_ms == 300);
+    assert(*hold.trim_wheels->detents_per_rotation_up == 48 &&
+           *hold.trim_wheels->detents_per_rotation_down == 24);
+    assert(ok(api, "GetProfiles").find(R"("mode":"command_hold")") != std::string::npos);
 }
 
 void test_bad_requests() {
