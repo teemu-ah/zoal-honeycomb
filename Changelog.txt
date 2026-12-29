@@ -38,6 +38,21 @@ Next release
   trim range, full turns and separate up/down detent counts. Defaults are
   sim/cockpit2/controls/elevator_trim, -1 to 1, 10 turns and 24 detents
   per rotation in each direction. Invalid settings or datarefs are reported.
+* New: experimental Bravo HID trim input on macOS. Select Bravo HID under
+  Trim Input in the configurator, or set trim_wheels.source to hid. It reads
+  the wheel directly and supports Direct Dataref or Command Hold output.
+  Existing profiles keep using X-Plane input.
+* New: Command Hold adds configurable hold time per HID pulse, normalized
+  by the up/down detent counts. Defaults are 50 ms base hold and a 200 ms
+  maximum; reversing direction ends the previous hold.
+* HID trim events are processed in order each flight loop. Holds and queued
+  events are cleared on profile/aircraft change, disable, stop or input failure.
+  Input errors are logged; reload the profile or re-enable after reconnecting.
+  Independently assigned X-Plane trim commands can cause duplicate movement.
+* The LED worker now sleeps briefly when idle instead of busy-waiting.
+* The configurator browser now starts on first opening rather than at plugin
+  startup, to mitigate intermittent startup failures. Later openings reuse
+  the window; failed window creation is logged and can be retried.
 * The knob speeds up as it did before v2.0.2 again. If your values jump when you
   turn the knob gently, turn on Plugins > ZOAL Honeycomb > Smooth Knob
   Acceleration to get the v2.0.2 behavior. The choice is remembered.
