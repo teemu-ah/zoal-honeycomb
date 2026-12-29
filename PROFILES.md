@@ -280,6 +280,7 @@ C172 G1000 values:
 ## 7) `trim_wheels`
 
 `trim_wheels` controls which X-Plane commands fire from the Bravo trim wheel and how aggressively repeated commands are sent when the wheel is turned quickly.
+Existing profiles use command mode by default.
 
 Schema:
 
@@ -303,6 +304,88 @@ Behavior notes:
 - `sensitivity` is the max trim multiplier at very fast wheel turns.
 - `window_ms` is the elapsed-time window where multiplier ramps down toward `1`.
 - If a value is blank/invalid, runtime falls back to the defaults above.
+
+### Direct dataref mode
+
+Alternatively, set `mode: dataref` to adjust a writable float dataref immediately
+on each X-Plane command Begin event; Continue and End are ignored. This mode
+does not use command acceleration or the
+ToLiss command-hold behavior. The same Bravo trim up/down bindings are used.
+
+```yaml
+trim_wheels:
+  mode: dataref
+  dataref: sim/cockpit2/controls/elevator_trim
+  min_trim: -1.0
+  max_trim: 1.0
+  full_turns: 10
+  detents_per_rotation_up: 24
+  detents_per_rotation_down: 24
+```
+
+All fields except `mode` are optional; the example shows their defaults.
+Each event changes the value by `(max_trim - min_trim) / detents / full_turns`
+in the selected direction and clamps it to the configured range. The dataref
+must exist, be writable, and support float access. Minimum must be less than
+maximum; turns and detent counts must be positive finite numbers. Invalid
+settings are reported rather than silently switching modes. With the default
+X-Plane input source, this mode cannot recover events X-Plane does not send.
+
+### Experimental Bravo HID input
+
+HID input is opt-in and currently available on macOS only. It reads the Bravo
+directly instead of using this plugin's X-Plane trim command callbacks. Unbind
+both physical trim buttons in X-Plane, including any independently assigned
+trim commands, to avoid duplicate movement. Other controls and LED operation
+should be checked in the simulator when enabling this experimental mode.
+
+```yaml
+trim_wheels:
+  source: hid
+  mode: dataref
+  detents_per_rotation_up: 24
+  detents_per_rotation_down: 24
+```
+
+Configure the pulse counts for your own device. Both input sources default to
+24 up and 24 down pulses per turn. Each rising HID pulse is one event, using
+the same dataref range and full-turn settings
+above. Events are ordered and applied on X-Plane's main thread once per flight
+loop. An initial report establishes the button baseline without generating an
+event; a wheel movement before that baseline can be missed.
+
+For aircraft requiring commands, choose the separate time-based hold mode:
+
+```yaml
+trim_wheels:
+  source: hid
+  mode: command_hold
+  up_cmd: sim/flight_controls/pitch_trim_up_mech
+  down_cmd: sim/flight_controls/pitch_trim_down_mech
+  detents_per_rotation_up: 48
+  detents_per_rotation_down: 24
+  hold_ms: 50
+  hold_cap_ms: 200
+```
+
+Both hold fields are positive integer milliseconds. The hold must not exceed
+the cap; the cap may be at most 60000 ms. Defaults are 50 and 200 ms; each
+direction's detent count defaults to 24 and must be positive and finite.
+For each pulse, hold time is `hold_ms * 24 / detents_per_rotation` for that
+direction. Thus the example adds 25 ms per up pulse and 50 ms per down pulse.
+Configure the actual pulse counts for your device; both defaults are 24.
+Calibrate the base hold for each aircraft: command rate determines trim
+movement, and holds end on a flight-loop boundary. Rapid reversals end the old
+command immediately and discard its remaining hold time; bursts or individual
+pulses beyond the cap are truncated. Both conditions are logged. This mode
+does not use legacy command acceleration or ToLiss-specific behavior.
+
+Connect the Bravo before starting the plugin. Input errors, malformed reports
+and queue overflow are reported in X-Plane's
+log. No automatic fallback or reconnect occurs; reconnect the Bravo and reload
+the profile or re-enable the plugin after a read failure. Holds and queued
+events are cleared on disconnect, profile/aircraft change, disable and stop.
+HID pulses and latency have not been verified at all speeds or frame rates.
 
 ## Minimal starter template
 
