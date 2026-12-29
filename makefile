@@ -219,6 +219,8 @@ TEST_OBJS := $(filter-out $(SIM_SRCS:src/%.cpp=build/obj/$(PLATFORM)/%.o),$($(PL
 build/obj/$(PLATFORM)/%_test.exe: build/obj/$(PLATFORM)/%_test.o $(TEST_OBJS)
 	$($(PLATFORM)_CXX) -o $@ $^ $($(PLATFORM)_LIBS)
 
+build/obj/$(PLATFORM)/configui_test.exe: build/obj/$(PLATFORM)/configui.o
+
 .SECONDARY:
 test: $(TEST_BINS) $($(PLATFORM)_SRC_OBJS)
 	@set -e; for t in $(TEST_BINS); do $(RUN) ./$$t; done
