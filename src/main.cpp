@@ -25,11 +25,13 @@
 #include "commands.h"
 #include "configui.h"
 #include "hid_manager.h"
+#include "hid_trim_controller.h"
 #include "led_state.h"
 #include "logger.h"
 #include "plugin_manager.h"
 #include "profile_loader.h"
 #include "xplane_hooks.h"
+#include "xplm.h"
 
 #ifndef ZOAL_VERSION
 #define ZOAL_VERSION "development"
@@ -80,8 +82,11 @@ struct CompositionRoot {
     std::unique_ptr<zoal::HidManager> bravo;
     std::unique_ptr<zoal::FlightLoop> loop;
     std::unique_ptr<zoal::Commands> commands;
+    zoal::BravoTrimInput trim_input;
+    std::unique_ptr<zoal::HidTrimController> trim_controller;
     std::unique_ptr<zoal::ConfigUi> config_ui;  // created by on_plugin_start; null without a UI bundle
     std::unique_ptr<zoal::PluginManager> manager;
+    bool trim_loop_registered = false;
 
     CompositionRoot() {
         // Go: plugin.go:16 sets logging.PluginName; xplane.go:81 logs "Xplane SVC:
@@ -101,6 +106,7 @@ struct CompositionRoot {
             if (config_ui) config_ui->set_active_profile(file, name);
         };
         loader_callbacks.reset_toliss_trim_command = [this] {
+            if (trim_controller) trim_controller->reset();
             if (commands) {
                 commands->reset_toliss_trim_command();
             }
@@ -140,6 +146,7 @@ struct CompositionRoot {
         // Go: the command handlers (cmd.go) — Commands owns the knob/AP/trim state
         // and the double-click timer thread.
         commands = std::make_unique<zoal::Commands>(logger, *loop, command_hooks, accessors);
+        trim_controller = std::make_unique<zoal::HidTrimController>(logger, trim_input, command_hooks, accessors);
 
         // Go: honeycomb.NewBravoService (bravo.go:111-146) — probes for the device,
         // logs, announces it over TTS when absent, and spawns the LED send loop.
@@ -152,7 +159,10 @@ struct CompositionRoot {
 
         zoal::ConfigUiHooks config_hooks;
         config_hooks.start = [this](const std::string& plugin_path) {
-            config_ui = zoal::ConfigUi::Start(logger, plugin_path, accessors, [this] { loop->reload_profile(); });
+            config_ui = zoal::ConfigUi::Start(logger, plugin_path, accessors, [this] {
+                trim_controller->reset();
+                loop->reload_profile();
+            });
             return config_ui != nullptr;
         };
         config_hooks.toggle = [this] { config_ui->toggle(); };
@@ -165,6 +175,28 @@ struct CompositionRoot {
             logger, kPluginName, menu_hooks, lifecycle_hooks,
             config_hooks, [this](bool on) { logger.set_debug(on); }, loop.get(), commands.get(), &leds,
             bravo.get());
+    }
+
+    static float trim_loop(float, float, int, void* refcon) {
+        auto* self = static_cast<CompositionRoot*>(refcon);
+        const auto& profile = self->loop->profile();
+        const zoal::TrimWheels* trim = profile && profile->trim_wheels ? &*profile->trim_wheels : nullptr;
+        self->trim_controller->tick(trim);
+        return -1.0f;
+    }
+
+    void enable_trim() {
+        if (trim_loop_registered) return;
+        XPLMRegisterFlightLoopCallback(trim_loop, -1.0f, this);
+        trim_loop_registered = true;
+    }
+
+    void disable_trim() {
+        if (trim_loop_registered) {
+            XPLMUnregisterFlightLoopCallback(trim_loop, this);
+            trim_loop_registered = false;
+        }
+        trim_controller->reset();
     }
 };
 
@@ -209,14 +241,19 @@ PLUGIN_API int XPluginStart(char* out_name, char* out_sig, char* out_desc) {
 // Go: XPluginEnable — reports PluginEnable.
 PLUGIN_API int XPluginEnable() {
     report_state(zoal::PluginState::Enable);
+    if (root) root->enable_trim();
     return 1;
 }
 
 // Go: XPluginDisable — reports PluginDisable.
-PLUGIN_API void XPluginDisable() { report_state(zoal::PluginState::Disable); }
+PLUGIN_API void XPluginDisable() {
+    if (root) root->disable_trim();
+    report_state(zoal::PluginState::Disable);
+}
 
 // Go: XPluginStop — reports PluginStop.
 PLUGIN_API void XPluginStop() {
+    if (root) root->disable_trim();
     report_state(zoal::PluginState::Stop);
     delete root;
     root = nullptr;
@@ -227,7 +264,10 @@ PLUGIN_API void XPluginStop() {
 // The plugin id and the message payload are unused (Go keeps them only to
 // build its Message struct; the handler reads neither).
 PLUGIN_API void XPluginReceiveMessage(int, int message_id, void*) {
-    if (root != nullptr) root->manager->on_message(message_id);
+    if (root != nullptr) {
+        if (message_id == zoal::kMsgPlaneLoaded) root->trim_controller->reset();
+        root->manager->on_message(message_id);
+    }
 }
 
 }  // extern "C"

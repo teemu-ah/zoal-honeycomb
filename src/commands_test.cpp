@@ -505,6 +505,26 @@ void test_direct_trim_invalid_settings() {
     }
 }
 
+void test_hid_source_suppresses_command_callbacks() {
+    Fixture fx;
+    void* ref = fx.add(zoal::k_default_trim_dataref, 2, 0.0);
+    fx.loop.profile() = zoal::parse_profile_text("trim_wheels:\n  source: hid\n  mode: dataref\n");
+    assert(!zoal::setup_profile(*fx.loop.profile(), fx.fake.accessors(), fx.logger, {}, fx.leds));
+    assert(std::abs(fx.loop.profile()->trim_wheels->direct_runtime->up_delta - 2.0f / 240.0f) < 1e-7f);
+    assert(std::abs(fx.loop.profile()->trim_wheels->direct_runtime->down_delta - 2.0f / 240.0f) < 1e-7f);
+    for (auto phase : {zoal::CommandPhase::Begin, zoal::CommandPhase::Continue, zoal::CommandPhase::End})
+        fx.cmds.trim_pressed(nullptr, phase, "up");
+    assert(fx.fake.float_writes[ref].empty() && fx.spy.once_calls.empty());
+    fx.loop.profile() = zoal::parse_profile_text(
+        "trim_wheels:\n  source: hid\n  mode: dataref\n  detents_per_rotation_up: 48\n");
+    assert(!zoal::setup_profile(*fx.loop.profile(), fx.fake.accessors(), fx.logger, {}, fx.leds));
+    assert(std::abs(fx.loop.profile()->trim_wheels->direct_runtime->up_delta - 2.0f / 480.0f) < 1e-7f);
+    fx.loop.profile() = zoal::parse_profile_text("trim_wheels:\n  source: hid\n  mode: command_hold\n");
+    for (auto phase : {zoal::CommandPhase::Begin, zoal::CommandPhase::Continue, zoal::CommandPhase::End})
+        fx.cmds.trim_pressed(nullptr, phase, "down");
+    assert(fx.spy.find_calls.empty() && fx.spy.once_calls.empty());
+}
+
 void test_command_trim_registered_handler_remains_release_only() {
     Fixture fx;
     fx.spy.seed("sim/flight_controls/pitch_trim_up_mech");
@@ -774,6 +794,7 @@ int main() {
     test_direct_trim_events_and_profile_reload();
     test_direct_trim_invalid_dataref_reports_error();
     test_direct_trim_invalid_settings();
+    test_hid_source_suppresses_command_callbacks();
     test_command_trim_registered_handler_remains_release_only();
     test_trim_pressed_first_click_is_one_unit();
     test_trim_pressed_decays_within_window();

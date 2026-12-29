@@ -372,6 +372,7 @@ TrimWheelConfig Commands::trim_wheel_config() {
 
 int Commands::trim_event(void* command, CommandPhase phase, bool up) {
     const auto& profile = flight_loop_.profile();
+    if (profile && profile->trim_wheels && profile->trim_wheels->source == "hid") return 0;
     if (profile && profile->trim_wheels && profile->trim_wheels->mode == "dataref") {
         if (phase != CommandPhase::Begin) return 0;
         const auto& direct = profile->trim_wheels->direct_runtime;
